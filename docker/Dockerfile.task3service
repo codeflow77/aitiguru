@@ -1,0 +1,32 @@
+FROM python:3.12-alpine
+
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/home/srvapp \
+    POETRY_HOME=/opt/poetry \
+    POETRY_NO_INTERACTION=1
+
+ENV PATH="$POETRY_HOME/bin:$HOME/bin:$PATH"
+
+WORKDIR $HOME
+
+COPY pyproject.toml ./
+
+RUN --mount=type=cache,target=/root/.cache/pip  pip install poetry
+
+RUN poetry env use python
+RUN poetry install --no-root
+
+COPY api_service/ ./api_service/
+
+COPY tests/test_data_fill_in.sql tests/insert_categories.sql init_db.sh ./
+
+RUN apk add --no-cache postgresql-client && \
+    addgroup --system srvapp && adduser --system srvapp srvapp
+
+RUN chown -R srvapp:srvapp $HOME
+
+USER srvapp
+
+ENTRYPOINT ["sh", "-c", "until pg_isready -h \"$DB_HOST\" -p \"$DB_PORT\" -U \"$DB_USERNAME\"; do sleep 1; done; ./init_db.sh; exec poetry run uvicorn api_service.main:app --host 0.0.0.0 --port 8000"]
